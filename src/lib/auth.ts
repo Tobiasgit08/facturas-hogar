@@ -142,18 +142,40 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 export async function getServerGmailAccessToken(
   req: NextRequest
 ): Promise<{ accessToken: string | null; error?: string }> {
-  const token = (await getToken({
+  const hasSecureCookie = req.cookies.has("__Secure-authjs.session-token");
+  const isHttps =
+    hasSecureCookie ||
+    req.nextUrl.protocol === "https:" ||
+    req.headers.get("x-forwarded-proto") === "https";
+
+  let token = (await getToken({
     req,
     secret: process.env.AUTH_SECRET,
+    secureCookie: isHttps,
   })) as ExtendedToken | null;
+
+  if (!token && isHttps) {
+    token = (await getToken({
+      req,
+      secret: process.env.AUTH_SECRET,
+      secureCookie: false,
+    })) as ExtendedToken | null;
+  }
 
   if (!token) {
     return { accessToken: null, error: "NotAuthenticated" };
   }
 
-  if (token.error) {
-    return { accessToken: null, error: token.error };
+  if (
+    !token.accessToken ||
+    (token.accessTokenExpires && Date.now() >= token.accessTokenExpires - 60_000)
+  ) {
+    token = await refreshGoogleAccessToken(token);
   }
 
-  return { accessToken: token.accessToken ?? null };
+  if (token.error || !token.accessToken) {
+    return { accessToken: null, error: token.error ?? "RefreshTokenError" };
+  }
+
+  return { accessToken: token.accessToken };
 }

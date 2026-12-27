@@ -24,6 +24,7 @@ import type { ScannedCandidate } from "@/app/api/sync/scan/route";
 import { formatArs, formatDateAr } from "@/lib/formatters";
 import { BillFormModal } from "@/components/dashboard/BillFormModal";
 import { SharePdfButton } from "@/components/dashboard/SharePdfButton";
+import { reconnectGoogleAction } from "@/app/actions/auth";
 
 interface DashboardClientProps {
   initialCycle: BillingCycle;
@@ -401,12 +402,21 @@ export function DashboardClient({
       {needsReconnect && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
           <p className="text-sm font-semibold text-amber-900">
-            Tu sesión de Gmail expiró
+            Necesitás renovar la conexión con Gmail
           </p>
           <p className="mt-1 text-xs text-amber-800">
-            Tocá &ldquo;Salir&rdquo; arriba y volvé a ingresar con Google para
-            renovar el permiso de lectura.
+            Tocá el botón para reconectar tu cuenta de Google en un solo paso
+            (sin tener que cerrar sesión).
           </p>
+          <form action={reconnectGoogleAction} className="mt-3">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-xs active:scale-95 hover:bg-amber-700 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reconectar con Google ahora
+            </button>
+          </form>
         </div>
       )}
 

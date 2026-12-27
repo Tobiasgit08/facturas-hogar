@@ -18,7 +18,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const session = await auth();
-  if (session?.user) {
+  if (session?.user && session.hasGmailAccess && !session.error) {
     redirect("/");
   }
 
@@ -84,7 +84,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       </div>
 
       <p className="text-center text-xs text-slate-400">
-        Uso personal y familiar • Hito 1
+        Uso personal y familiar
       </p>
     </main>
   );
