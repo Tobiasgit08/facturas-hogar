@@ -12,6 +12,7 @@ import {
   Save,
   SlidersHorizontal,
   Building2,
+  Send,
 } from "lucide-react";
 import type { AppSettings, Service } from "@/lib/db/schema";
 
@@ -50,6 +51,22 @@ export function SettingsClient({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
 
+  const [autoEmailEnabled, setAutoEmailEnabled] = useState(
+    initialSettings.autoEmailEnabled
+  );
+  const [recipientEmail, setRecipientEmail] = useState(
+    initialSettings.recipientEmail ?? ""
+  );
+  const [ccEmail, setCcEmail] = useState(initialSettings.ccEmail ?? "");
+  const [autoEmailDay, setAutoEmailDay] = useState(
+    String(initialSettings.autoEmailDay)
+  );
+  const [sendWhenAllArrived, setSendWhenAllArrived] = useState(
+    initialSettings.sendWhenAllArrived
+  );
+  const [savingEmailSettings, setSavingEmailSettings] = useState(false);
+  const [emailSettingsMsg, setEmailSettingsMsg] = useState<string | null>(null);
+
   const [services, setServices] = useState<Service[]>(initialServices);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState<ServiceFormState>(EMPTY_FORM);
@@ -86,6 +103,43 @@ export function SettingsClient({
       );
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  async function handleSaveEmailSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingEmailSettings(true);
+    setEmailSettingsMsg(null);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          autoEmailEnabled,
+          recipientEmail: recipientEmail.trim() || null,
+          ccEmail: ccEmail.trim() || null,
+          autoEmailDay: Number(autoEmailDay),
+          sendWhenAllArrived,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          data.error || "No se pudo guardar el envío automático"
+        );
+      }
+      setEmailSettingsMsg("Envío automático guardado.");
+      setTimeout(() => setEmailSettingsMsg(null), 2500);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Error al guardar envío automático"
+      );
+    } finally {
+      setSavingEmailSettings(false);
     }
   }
 
@@ -297,6 +351,102 @@ export function SettingsClient({
             >
               <Save className="h-3.5 w-3.5" />
               {savingSettings ? "Guardando..." : "Guardar ciclo"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Envío automático por Gmail (Piloto Automático 365 días) */}
+      <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="flex items-center gap-2">
+          <Send className="h-4 w-4 text-teal-700" />
+          <h2 className="text-sm font-semibold text-slate-900">
+            Envío automático por Gmail
+          </h2>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          El Piloto Automático envía el resumen en PDF al Gmail que elijas sin
+          que tengas que abrir la app durante el mes.
+        </p>
+
+        <form onSubmit={handleSaveEmailSettings} className="mt-4 space-y-3">
+          <label className="flex items-center justify-between rounded-xl bg-teal-50/70 px-3 py-2.5">
+            <span className="text-xs font-semibold text-teal-900">
+              Activar envío mensual automático
+            </span>
+            <input
+              type="checkbox"
+              checked={autoEmailEnabled}
+              onChange={(e) => setAutoEmailEnabled(e.target.checked)}
+              className="h-4 w-4 accent-teal-700"
+            />
+          </label>
+
+          <label className="block">
+            <span className="text-xs font-medium text-slate-700">
+              Gmail destinatario (ej. tu mamá)
+            </span>
+            <input
+              type="email"
+              placeholder="mama@gmail.com"
+              value={recipientEmail}
+              onChange={(e) => setRecipientEmail(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+
+          <div className="grid grid-cols-3 gap-2">
+            <label className="col-span-2 block">
+              <span className="text-xs font-medium text-slate-700">
+                Copia (CC) opcional
+              </span>
+              <input
+                type="email"
+                placeholder="tobiascorregidor5@gmail.com"
+                value={ccEmail}
+                onChange={(e) => setCcEmail(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-medium text-slate-700">
+                Día de envío
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={autoEmailDay}
+                onChange={(e) => setAutoEmailDay(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5">
+            <span className="text-xs font-medium text-slate-700">
+              Enviar antes si ya llegaron todos los servicios
+            </span>
+            <input
+              type="checkbox"
+              checked={sendWhenAllArrived}
+              onChange={(e) => setSendWhenAllArrived(e.target.checked)}
+              className="h-4 w-4 accent-teal-700"
+            />
+          </label>
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-xs font-medium text-emerald-700">
+              {emailSettingsMsg ?? ""}
+            </span>
+            <button
+              type="submit"
+              disabled={savingEmailSettings}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs active:scale-95 disabled:opacity-60 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {savingEmailSettings ? "Guardando..." : "Guardar envío"}
             </button>
           </div>
         </form>

@@ -10,10 +10,26 @@ export interface GeneratedSummaryPdf {
   whatsappText: string;
 }
 
+export interface ServerGeneratedSummaryEmail {
+  filename: string;
+  pdfBase64: string;
+  subject: string;
+  textBody: string;
+  htmlBody: string;
+}
+
 function sourceLabel(source: string): string {
   if (source === "gmail_pdf") return "Gmail (PDF)";
   if (source === "gmail_body") return "Gmail";
   return "Manual";
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 export function buildWhatsappSummaryText(params: {
@@ -47,11 +63,11 @@ export function buildWhatsappSummaryText(params: {
   return lines.join("\n");
 }
 
-export function generateSummaryPdf(params: {
+function buildSummaryPdfDocument(params: {
   cycle: BillingCycle;
   bills: Bill[];
   missingServices: Service[];
-}): GeneratedSummaryPdf {
+}): { doc: jsPDF; filename: string } {
   const { cycle, bills, missingServices } = params;
   const totalCents = bills.reduce((acc, b) => acc + b.amountCents, 0);
 
@@ -104,7 +120,6 @@ export function generateSummaryPdf(params: {
     { align: "right" }
   );
 
-  // Main table
   const rows = bills.map((bill) => [
     bill.serviceName,
     formatDateAr(bill.dueDate),
@@ -120,14 +135,14 @@ export function generateSummaryPdf(params: {
     foot: [["TOTAL GENERAL", "", "", "", formatArs(totalCents)]],
     theme: "striped",
     headStyles: {
-      fillColor: [15, 23, 42], // slate-900
+      fillColor: [15, 23, 42],
       textColor: [255, 255, 255],
       fontStyle: "bold",
       fontSize: 9.5,
     },
     footStyles: {
-      fillColor: [240, 253, 250], // teal-50
-      textColor: [15, 118, 110], // teal-700
+      fillColor: [240, 253, 250],
+      textColor: [15, 118, 110],
       fontStyle: "bold",
       fontSize: 10.5,
     },
@@ -153,7 +168,6 @@ export function generateSummaryPdf(params: {
     },
   });
 
-  // Final Y position after table
   const lastY =
     (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable
       ?.finalY ?? 120;
@@ -161,7 +175,7 @@ export function generateSummaryPdf(params: {
   if (missingServices.length > 0) {
     doc.setFont("helvetica", "italic");
     doc.setFontSize(9);
-    doc.setTextColor(180, 83, 9); // amber-700
+    doc.setTextColor(180, 83, 9);
     doc.text(
       `Nota: Servicios aún pendientes de llegar en este ciclo: ${missingServices
         .map((s) => s.name)
@@ -174,21 +188,123 @@ export function generateSummaryPdf(params: {
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.setTextColor(148, 163, 184); // slate-400
+  doc.setTextColor(148, 163, 184);
   doc.text(
     "Facturas Hogar — Control mensual familiar",
     14,
     doc.internal.pageSize.getHeight() - 10
   );
 
-  const filename = `Resumen_Facturas_${cycle.yearMonth}.pdf`;
+  return {
+    doc,
+    filename: `Resumen_Facturas_${cycle.yearMonth}.pdf`,
+  };
+}
+
+export function generateSummaryPdf(params: {
+  cycle: BillingCycle;
+  bills: Bill[];
+  missingServices: Service[];
+}): GeneratedSummaryPdf {
+  const { doc, filename } = buildSummaryPdfDocument(params);
   const blob = doc.output("blob");
   const file = new File([blob], filename, { type: "application/pdf" });
-  const whatsappText = buildWhatsappSummaryText({
-    cycle,
-    bills,
-    missingServices,
-  });
+  const whatsappText = buildWhatsappSummaryText(params);
 
   return { file, blob, filename, whatsappText };
+}
+
+export function generateServerSummaryEmail(params: {
+  cycle: BillingCycle;
+  bills: Bill[];
+  missingServices: Service[];
+}): ServerGeneratedSummaryEmail {
+  const { cycle, bills, missingServices } = params;
+  const { doc, filename } = buildSummaryPdfDocument(params);
+  const arrayBuffer = doc.output("arraybuffer");
+  const pdfBase64 = Buffer.from(arrayBuffer).toString("base64");
+  const totalCents = bills.reduce((acc, b) => acc + b.amountCents, 0);
+
+  const subject = `Resumen de Facturas del Hogar — ${cycle.label} (${formatArs(totalCents)})`;
+
+  const textLines: string[] = [
+    `Hola! Te adjunto el resumen automático de facturas de ${cycle.label}.`,
+    `Período: ${formatDateAr(cycle.startDate)} al ${formatDateAr(cycle.endDate)}`,
+    "",
+    ...bills.map(
+      (b) =>
+        `- ${b.serviceName}: ${formatArs(b.amountCents)}${
+          b.dueDate ? ` (vence ${formatDateAr(b.dueDate)})` : ""
+        }`
+    ),
+    "",
+    `TOTAL GENERAL: ${formatArs(totalCents)}`,
+  ];
+
+  if (missingServices.length > 0) {
+    textLines.push(
+      "",
+      `Nota: Aún no llegaron las boletas de: ${missingServices.map((s) => s.name).join(", ")}.`
+    );
+  }
+
+  const rowsHtml = bills
+    .map(
+      (b) => `
+      <tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:600;color:#0f172a;">${escapeHtml(b.serviceName)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(formatDateAr(b.dueDate))}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f172a;">${escapeHtml(formatArs(b.amountCents))}</td>
+      </tr>`
+    )
+    .join("");
+
+  const missingHtml =
+    missingServices.length > 0
+      ? `<p style="margin-top:14px;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#92400e;">
+          <strong>Pendientes de llegar:</strong> ${escapeHtml(missingServices.map((s) => s.name).join(", "))}
+        </p>`
+      : "";
+
+  const htmlBody = `
+    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
+      <div style="background:#0f766e;color:#ffffff;padding:18px 20px;border-radius:12px 12px 0 0;">
+        <p style="margin:0;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;opacity:0.85;">Facturas Hogar • Envío Automático</p>
+        <h2 style="margin:4px 0 0;font-size:20px;">Resumen ${escapeHtml(cycle.label)}</h2>
+        <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">Ciclo del ${escapeHtml(formatDateAr(cycle.startDate))} al ${escapeHtml(formatDateAr(cycle.endDate))}</p>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;padding:18px 20px;background:#ffffff;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
+          <thead>
+            <tr style="background:#f8fafc;text-align:left;color:#475569;font-size:12px;">
+              <th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;">Servicio</th>
+              <th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;">Vencimiento</th>
+              <th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;text-align:right;">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+          <tfoot>
+            <tr style="background:#f0fdfa;">
+              <td colspan="2" style="padding:10px;font-weight:700;color:#0f766e;">TOTAL GENERAL</td>
+              <td style="padding:10px;text-align:right;font-weight:800;font-size:16px;color:#0f766e;">${escapeHtml(formatArs(totalCents))}</td>
+            </tr>
+          </tfoot>
+        </table>
+        ${missingHtml}
+        <p style="margin-top:16px;font-size:12px;color:#64748b;">
+          Te adjuntamos el resumen en formato PDF (<strong>${escapeHtml(filename)}</strong>) listo para descargar o reenviar.
+        </p>
+      </div>
+    </div>
+  `.trim();
+
+  return {
+    filename,
+    pdfBase64,
+    subject,
+    textBody: textLines.join("\n"),
+    htmlBody,
+  };
 }

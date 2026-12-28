@@ -496,6 +496,20 @@ export function DashboardClient({
               />
             </button>
           </div>
+
+          {cycle.summarySentAt && (
+            <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-emerald-500/25 px-2.5 py-1 text-[11px] font-medium text-emerald-50">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-200" />
+              <span className="truncate">
+                PDF enviado
+                {cycle.summarySentTo ? ` a ${cycle.summarySentTo}` : ""} el{" "}
+                {new Date(cycle.summarySentAt).toLocaleDateString("es-AR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                })}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Ventana de fechas */}

@@ -16,6 +16,11 @@ export const appSettings = pgTable("app_settings", {
   cycleStartDay: integer("cycle_start_day").notNull().default(20),
   cycleEndDay: integer("cycle_end_day").notNull().default(15),
   autoSyncOnOpen: boolean("auto_sync_on_open").notNull().default(true),
+  autoEmailEnabled: boolean("auto_email_enabled").notNull().default(false),
+  recipientEmail: text("recipient_email"),
+  ccEmail: text("cc_email"),
+  autoEmailDay: integer("auto_email_day").notNull().default(15),
+  sendWhenAllArrived: boolean("send_when_all_arrived").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -44,6 +49,7 @@ export const billingCycles = pgTable("billing_cycles", {
   endDate: date("end_date").notNull(),
   lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
   summarySentAt: timestamp("summary_sent_at", { withTimezone: true }),
+  summarySentTo: text("summary_sent_to"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

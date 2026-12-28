@@ -6,10 +6,24 @@ import { getDb } from "@/lib/db";
 import { appSettings } from "@/lib/db/schema";
 import { ensureAppSettings } from "@/lib/cycles";
 
+const optionalEmailSchema = z
+  .string()
+  .trim()
+  .email("Ingresá un email válido")
+  .max(200)
+  .nullable()
+  .optional()
+  .or(z.literal(""));
+
 const updateSettingsSchema = z.object({
-  cycleStartDay: z.coerce.number().int().min(1).max(31),
-  cycleEndDay: z.coerce.number().int().min(1).max(31),
+  cycleStartDay: z.coerce.number().int().min(1).max(31).optional(),
+  cycleEndDay: z.coerce.number().int().min(1).max(31).optional(),
   autoSyncOnOpen: z.boolean().optional(),
+  autoEmailEnabled: z.boolean().optional(),
+  recipientEmail: optionalEmailSchema,
+  ccEmail: optionalEmailSchema,
+  autoEmailDay: z.coerce.number().int().min(1).max(31).optional(),
+  sendWhenAllArrived: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -39,14 +53,38 @@ export async function PATCH(req: NextRequest) {
 
   await ensureAppSettings();
   const db = getDb();
+  const updateData: Record<string, unknown> = {
+    updatedAt: new Date(),
+  };
+
+  if (parsed.data.cycleStartDay !== undefined) {
+    updateData.cycleStartDay = parsed.data.cycleStartDay;
+  }
+  if (parsed.data.cycleEndDay !== undefined) {
+    updateData.cycleEndDay = parsed.data.cycleEndDay;
+  }
+  if (parsed.data.autoSyncOnOpen !== undefined) {
+    updateData.autoSyncOnOpen = parsed.data.autoSyncOnOpen;
+  }
+  if (parsed.data.autoEmailEnabled !== undefined) {
+    updateData.autoEmailEnabled = parsed.data.autoEmailEnabled;
+  }
+  if (parsed.data.recipientEmail !== undefined) {
+    updateData.recipientEmail = parsed.data.recipientEmail || null;
+  }
+  if (parsed.data.ccEmail !== undefined) {
+    updateData.ccEmail = parsed.data.ccEmail || null;
+  }
+  if (parsed.data.autoEmailDay !== undefined) {
+    updateData.autoEmailDay = parsed.data.autoEmailDay;
+  }
+  if (parsed.data.sendWhenAllArrived !== undefined) {
+    updateData.sendWhenAllArrived = parsed.data.sendWhenAllArrived;
+  }
+
   const [updated] = await db
     .update(appSettings)
-    .set({
-      cycleStartDay: parsed.data.cycleStartDay,
-      cycleEndDay: parsed.data.cycleEndDay,
-      autoSyncOnOpen: parsed.data.autoSyncOnOpen,
-      updatedAt: new Date(),
-    })
+    .set(updateData)
     .where(eq(appSettings.id, 1))
     .returning();
 

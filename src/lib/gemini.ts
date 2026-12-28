@@ -249,3 +249,98 @@ export async function extractBillFromEmail(params: {
     source: "gmail_body",
   };
 }
+
+/**
+ * Extracción para el flujo de Piloto Automático (Google Apps Script -> Vercel),
+ * donde el contenido del correo (y el PDF opcional en base64) llega directo en el request
+ * sin depender del token OAuth de 7 días.
+ */
+export async function extractBillFromIngestPayload(params: {
+  serviceName: string;
+  subject: string;
+  from: string;
+  dateHeader?: string | null;
+  receivedAtIso?: string | null;
+  bodyText: string;
+  pdfBase64?: string | null;
+}): Promise<ExtractedBillResult> {
+  const {
+    serviceName,
+    subject,
+    from,
+    dateHeader,
+    receivedAtIso,
+    bodyText,
+    pdfBase64,
+  } = params;
+
+  const detailStub: GmailMessageDetail = {
+    id: "",
+    threadId: "",
+    subject,
+    from,
+    dateHeader: dateHeader ?? "",
+    receivedAtIso: receivedAtIso ?? null,
+    snippet: bodyText.slice(0, 200),
+    bodyText,
+    pdfAttachments: [],
+    gmailUrl: "",
+  };
+
+  let bodyExtraction: GeminiBillExtraction | null = null;
+  const cleanBody = bodyText.slice(0, 12000).trim();
+
+  if (cleanBody.length > 15) {
+    const prompt = buildPrompt(serviceName, detailStub, false);
+    bodyExtraction = await callGemini([
+      {
+        text: `${prompt}\n\nCuerpo del correo:\n"""\n${cleanBody}\n"""`,
+      },
+    ]);
+
+    const hasAmount =
+      typeof bodyExtraction.amountArs === "number" &&
+      bodyExtraction.amountArs > 0;
+
+    if (!bodyExtraction.isBill && !pdfBase64) {
+      return { extraction: bodyExtraction, source: "gmail_body" };
+    }
+
+    if (
+      bodyExtraction.isBill &&
+      hasAmount &&
+      (bodyExtraction.confidence !== "low" || !pdfBase64)
+    ) {
+      return { extraction: bodyExtraction, source: "gmail_body" };
+    }
+  }
+
+  if (pdfBase64 && pdfBase64.length > 100) {
+    const pdfPrompt = buildPrompt(serviceName, detailStub, true);
+    const pdfExtraction = await callGemini([
+      {
+        text: `${pdfPrompt}\n\nResumen del texto del correo (contexto adicional):\n"""\n${cleanBody.slice(0, 1500)}\n"""`,
+      },
+      {
+        inline_data: {
+          mime_type: "application/pdf",
+          data: pdfBase64,
+        },
+      },
+    ]);
+
+    return { extraction: pdfExtraction, source: "gmail_pdf" };
+  }
+
+  return {
+    extraction: bodyExtraction ?? {
+      isBill: false,
+      amountArs: null,
+      dueDate: null,
+      secondDueDate: null,
+      confidence: "low",
+      notes: "No se pudo extraer contenido del correo.",
+    },
+    source: "gmail_body",
+  };
+}
